@@ -9,7 +9,7 @@ The API follows RESTful principles with JSON as the primary data format. All end
 ### Base URL
 
 ```
-https://vinaykatikireddy.is-a.dev/ai-web-vuln-sim/api
+https://vinaykatikireddy.is-a.dev/attacksim/api
 ```
 
 ### Authentication
