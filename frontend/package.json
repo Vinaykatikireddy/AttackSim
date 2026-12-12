@@ -16,21 +16,23 @@
     "clsx": "^2.0.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "^6.15.0"
+    "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
     "@types/react": "^18.2.15",
     "@types/react-dom": "^18.2.7",
     "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.5.0",
-    "eslint": "^8.45.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-react": "^7.33.1",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.4.3",
     "postcss": "^8.5.15",
     "prettier": "^3.0.3",
-    
     "vite": "^7.1.0",
     "vitest": "^4.1.8"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

@@ -42,6 +42,7 @@ def get_dashboard(current_user: base.User = Depends(security.get_current_active_
         "recent_scans": [
             {
                 "id": scan.id,
+                "lab_id": scan.lab_id,
                 "lab_name": scan.lab.name,
                 "attack_type": scan.attack_type,
                 "status": scan.status,

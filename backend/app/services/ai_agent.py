@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from database import SessionLocal
 from models import base
 from services.ai_service import ai_manager, ChatCompletionsAnalyzer
+from services.lab_completion import mark_lab_completed_for_scan
 from services.recon_service import ReconService
 
 logger = logging.getLogger(__name__)
@@ -412,18 +413,23 @@ class AIAgentRunner:
                 stopped = self._stop_requested(scan.id)
 
             # Build the report before flipping the scan to a terminal state so
-            # the UI never sees "stopped" without its report.
-            if stopped:
-                try:
-                    asyncio.run(self.generate_structured_report(db, scan))
-                except Exception:
-                    logger.exception(
-                        f"Failed to generate report for stopped scan {scan_id}"
-                    )
+            # every finished scan already has its report available.
+            try:
+                asyncio.run(self.generate_structured_report(db, scan))
+            except Exception:
+                logger.exception(f"Failed to generate report for scan {scan_id}")
 
             scan.status = "stopped" if stopped else "completed"
             scan.completed_at = datetime.now(timezone.utc)
             db.commit()
+
+            # A finished assessment counts as completing the lab for this user.
+            try:
+                mark_lab_completed_for_scan(db, scan)
+            except Exception:
+                logger.exception(
+                    f"Failed to mark lab completion for scan {scan_id}"
+                )
         except Exception as exc:
             logger.exception(f"Autonomous scan {scan_id} failed: {exc}")
             scan = db.query(base.Scan).filter(base.Scan.id == scan_id).first()

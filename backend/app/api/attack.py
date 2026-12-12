@@ -6,6 +6,7 @@ from models import base
 from schemas import scan as scan_schemas
 from services.attack_engine import AttackEngine
 from services.ai_agent import AIAgentRunner
+from services.lab_completion import mark_lab_completed_for_scan
 from core import security
 from typing import Dict, Any
 from datetime import datetime, timezone
@@ -75,7 +76,10 @@ def run_attack_simulation(
         )
 
         # Update scan status to completed
-        update_scan_status(db, scan.id, "completed")
+        completed_scan = update_scan_status(db, scan.id, "completed")
+
+        # A finished assessment counts as completing the lab for this user.
+        mark_lab_completed_for_scan(db, completed_scan)
 
         # Return the scan record with updated status
         updated_scan = db.query(base.Scan).filter(base.Scan.id == scan.id).first()
@@ -204,12 +208,14 @@ def get_scan(
         raise HTTPException(status_code=404, detail="Scan not found")
     if scan.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Not authorized to view this scan")
+    report = db.query(base.Report).filter(base.Report.scan_id == scan.id).first()
     return {
         "id": scan.id,
         "lab_id": scan.lab_id,
         "user_id": scan.user_id,
         "attack_type": scan.attack_type,
         "status": scan.status,
+        "report_id": report.id if report else None,
         "started_at": scan.started_at,
         "completed_at": scan.completed_at,
         "created_at": scan.created_at,
@@ -221,6 +227,76 @@ def get_scan(
         if scan.lab
         else None,
     }
+
+
+@router.get("/scans/latest/{lab_id}", response_model=Dict[str, Any])
+def get_latest_scan(
+    lab_id: int,
+    current_user: base.User = Depends(security.get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Return the current user's most recent scan for a lab, if any."""
+    scan = (
+        db.query(base.Scan)
+        .filter(
+            base.Scan.user_id == current_user.id,
+            base.Scan.lab_id == lab_id,
+        )
+        .order_by(base.Scan.created_at.desc(), base.Scan.id.desc())
+        .first()
+    )
+    if not scan:
+        return {"scan": None}
+
+    report = db.query(base.Report).filter(base.Report.scan_id == scan.id).first()
+    return {
+        "scan": {
+            "id": scan.id,
+            "lab_id": scan.lab_id,
+            "user_id": scan.user_id,
+            "attack_type": scan.attack_type,
+            "status": scan.status,
+            "report_id": report.id if report else None,
+            "started_at": scan.started_at,
+            "completed_at": scan.completed_at,
+            "created_at": scan.created_at,
+        }
+    }
+
+
+@router.delete("/scans/{scan_id}", response_model=Dict[str, Any])
+def delete_scan(
+    scan_id: int,
+    current_user: base.User = Depends(security.get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Delete a scan and its related findings, logs, and report."""
+    scan = db.query(base.Scan).filter(base.Scan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    if scan.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to delete this scan")
+
+    if scan.status in {"pending", "running"}:
+        raise HTTPException(
+            status_code=409,
+            detail="This scan is still running. Stop it before deleting.",
+        )
+
+    # Delete dependent rows first so foreign keys stay consistent.
+    db.query(base.AgentStep).filter(base.AgentStep.scan_id == scan.id).delete(
+        synchronize_session=False
+    )
+    db.query(base.Log).filter(base.Log.scan_id == scan.id).delete(
+        synchronize_session=False
+    )
+    db.query(base.Report).filter(base.Report.scan_id == scan.id).delete(
+        synchronize_session=False
+    )
+    db.delete(scan)
+    db.commit()
+
+    return {"scan_id": scan_id, "deleted": True}
 
 
 @router.post("/scans/ai/run", response_model=scan_schemas.ScanOut)
